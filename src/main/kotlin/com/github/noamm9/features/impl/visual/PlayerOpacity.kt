@@ -63,7 +63,7 @@ object PlayerOpacity: Feature("Makes nearby players transparent so they don't bl
     fun shouldHideNametag(entity: Entity): Boolean {
         if (! enabled) return false
         if (! hideNametags.value) return false
-        if (partyNametagsOnly.value && isNonPartyPlayer(entity)) return true
+        if (partyNametagsOnly.value) return isNonPartyPlayer(entity)
         return isNearby(entity)
     }
 
