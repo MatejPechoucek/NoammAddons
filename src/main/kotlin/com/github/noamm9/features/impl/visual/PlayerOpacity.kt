@@ -28,6 +28,8 @@ object PlayerOpacity: Feature("Makes nearby players transparent so they don't bl
 
     private val distance by SliderSetting("Distance", 3, 1, 32, 1).withDescription("How close a player has to be to become transparent.")
     private val opacity by SliderSetting("Opacity", 30, 0, 100, 1, "%").withDescription("0% hides them completely.")
+    private val hideNametags by ToggleSetting("Hide nametags").withDescription("Hides the nametags of transparent players.")
+    private val partyNametagsOnly by ToggleSetting("Party nametags only").withDescription("Hides the nametags of all players except party members, regardless of distance.").showIf{ hideNametags.value }
 
     //#if CHEAT
     private val clickThrough by ToggleSetting("Click Through").withDescription("Lets you hit and interact with whatever is behind transparent players.")
@@ -57,10 +59,26 @@ object PlayerOpacity: Feature("Makes nearby players transparent so they don't bl
         return opacity.value / 100f
     }
 
+    @JvmStatic
+    fun shouldHideNametag(entity: Entity): Boolean {
+        if (! enabled) return false
+        if (! hideNametags.value) return false
+        if (partyNametagsOnly.value && isNonPartyPlayer(entity)) return true
+        return isNearby(entity)
+    }
+
     //#if CHEAT
     @JvmStatic
     fun shouldClickThrough(entity: Entity) = clickThrough.value && getOpacity(entity) < 1f
     //#endif
+
+    private fun isNonPartyPlayer(entity: Entity): Boolean {
+        if (dungeonOnly.value && ! LocationUtils.inDungeon) return false
+        if (entity !is AbstractClientPlayer) return false
+        if (entity == player) return false
+        if (entity.uuid.version() != 4) return false
+        return ! PartyUtils.isMember(entity.gameProfile.name)
+    }
 
     private fun isNearby(entity: Entity): Boolean {
         if (dungeonOnly.value && ! LocationUtils.inDungeon) return false
