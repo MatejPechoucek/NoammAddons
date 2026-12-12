@@ -7,6 +7,7 @@ import com.github.noamm9.features.impl.dev.cosmetics.halo.HaloLayer;
 import com.github.noamm9.features.impl.dev.cosmetics.wings.DragonWingsLayer;
 import com.github.noamm9.features.impl.dungeon.TeammateESP;
 import com.github.noamm9.features.impl.misc.NameTagTweaks;
+import com.github.noamm9.features.impl.visual.PlayerOpacity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -52,7 +53,7 @@ public class MixinAvatarRenderer {
 
     @Inject(method = "shouldShowName(Lnet/minecraft/world/entity/Avatar;D)Z", at = @At("HEAD"), cancellable = true)
     private void shouldShowName(Avatar entity, double distanceToCameraSq, CallbackInfoReturnable<Boolean> cir) {
-        if (TeammateESP.shouldHideNametag(entity)) cir.setReturnValue(false);
+        if (TeammateESP.shouldHideNametag(entity) || PlayerOpacity.shouldHideNametag(entity)) cir.setReturnValue(false);
         else if (NameTagTweaks.shouldShowNametag(entity)) cir.setReturnValue(true);
     }
 }
