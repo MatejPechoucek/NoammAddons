@@ -1,86 +1,62 @@
 package com.github.noamm9.utils.network
 
+import com.github.noamm9.NoammAddons
 import com.github.noamm9.NoammAddons.mc
 import com.github.noamm9.event.EventBus
 import com.github.noamm9.event.impl.ChatMessageEvent
-import com.github.noamm9.utils.ChatUtils
-import com.github.noamm9.utils.ThreadUtils
+import com.github.noamm9.utils.*
 import com.github.noamm9.utils.dungeons.DungeonListener
 import com.github.noamm9.utils.location.LocationUtils
 import com.github.noamm9.utils.network.cache.*
-import com.github.noamm9.utils.network.data.DungeonStats
-import com.github.noamm9.utils.network.data.MojangData
+import com.github.noamm9.utils.network.data.*
 import com.github.noamm9.websocket.WebSocket
 import io.ktor.client.call.body
-import io.ktor.client.request.*
-import io.ktor.http.HttpHeaders
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
-import kotlinx.coroutines.*
-import kotlinx.serialization.json.add
-import kotlinx.serialization.json.buildJsonArray
+import kotlinx.coroutines.delay
 import java.io.IOException
-import java.util.*
 import java.util.concurrent.*
 
 internal object ProfileUtils {
-    private const val mowojang = "https://mowojang.matdoes.dev/"
-    private const val mojang = "https://api.minecraftservices.com/minecraft/profile/lookup/name/"
-    @Volatile private var shit = 0L
+    private const val mojang = "https://api.minecraftservices.com/minecraft/profile/lookup/name"
+    private const val playerDB = "https://playerdb.co/api/player/minecraft"
 
     suspend fun getUUIDbyName(name: String): Result<MojangData> {
         val key = name.lowercase()
         MojangCache.check(key)?.let { return it }
 
-        val request = if (System.currentTimeMillis() < shit) WebUtils.get(mojang + key)
-        else {
-            val mowojangRequest = WebUtils.get(mowojang + key)
-            if ((mowojangRequest.getOrNull()?.status?.value ?: 500) < 500) mowojangRequest
-            else {
-                shit = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(5)
-                WebUtils.get(mojang + key)
-            }
-        }
-
-        val result = request.mapCatching { response ->
+        val result = WebUtils.get("$mojang/$key").recoverCatching { throw MojangUnavailableException(name, it) }.mapCatching { response ->
             if (response.status.value == 429) throw RateLimitedException(name)
-            if (! response.status.isSuccess() || response.status.value == 204) throw IOException("$name not found")
-            val mojangData = response.body<MojangData>()
-            MojangCache.addToCache(mojangData)
-            return@mapCatching mojangData
-        }
+            if (! response.status.isSuccess() || response.status.value == 204) {
+                val body = catch { response.bodyAsText() }.orEmpty()
+                val details = "HTTP ${response.status.value}: ${body.take(100)}"
+                if (response.status.value >= 500) throw MojangUnavailableException(name, IOException(details))
+                throw IOException("$name not found, $details")
+            }
+            response.body<MojangData>()
+        }.recoverCatching { cause ->
+            if (cause !is RateLimitedException && cause !is MojangUnavailableException) throw cause
+
+            val player = WebUtils.getAs<PlayerDBData>("$playerDB/$key").getOrElse {
+                throw cause.apply { addSuppressed(it) }
+            }.data.player
+
+            MojangData(player.username, player.id)
+        }.onSuccess(MojangCache::addToCache)
 
         if (result.isSuccess) return result
-        if (result.exceptionOrNull() is RateLimitedException) MojangCache.addFailedToCache(key, TimeUnit.MINUTES.toMillis(5))
-        else MojangCache.addFailedToCache(key)
-        return result
-    }
 
-    suspend fun getMojangBatched(uuids: Collection<UUID>): Result<List<MojangData>> = runCatching {
-        val cached = uuids.map { it to MojangCache.getOrNull(it.toString()) }
-
-        val (hits, misses) = cached.partition { it.second != null }
-        val data = hits.mapNotNull { it.second }
-        if (misses.isEmpty()) return Result.success(data)
-
-        val missingData = coroutineScope {
-            val jobs = buildList {
-                for (chunk in misses.chunked(100)) add(async {
-                    val response = WebUtils.client.post(mowojang) {
-                        header(HttpHeaders.ContentType, "application/json")
-                        setBody(buildJsonArray { chunk.forEach { add(it.first.toString()) } })
-                    }
-
-                    if (! response.status.isSuccess() || response.status.value == 204) return@async null
-                    val result = response.body<List<MojangData>>()
-                    for (r in result) MojangCache.addToCache(r)
-                    result
-                })
-            }
-
-            jobs.awaitAll().filterNotNull().flatten()
+        result.exceptionOrNull()?.let {
+            NoammAddons.logger.error("[${this.javaClass.simpleName}] getUUIDbyName($name) failed: ${it.message}", it)
         }
 
-        return Result.success(data + missingData)
+        when (result.exceptionOrNull()) {
+            is RateLimitedException -> MojangCache.addFailedToCache(key, TimeUnit.MINUTES.toMillis(5))
+            is MojangUnavailableException -> MojangCache.addFailedToCache(key, TimeUnit.SECONDS.toMillis(30))
+            else -> MojangCache.addFailedToCache(key)
+        }
+
+        return result
     }
 
     suspend fun getSecrets(playerName: String): Result<Long> {
@@ -91,12 +67,12 @@ internal object ProfileUtils {
 
         SecretCache.check(name)?.let { return it }
 
-        return getUUIDbyName(name).mapCatching { mojangData ->
-            NoammAPI.getSecrets(mojangData.uuid).getOrThrow()
-        }.apply {
+        val mojangData = getUUIDbyName(name).getOrElse { return Result.failure(it) }
+
+        return NoammAPI.getSecrets(mojangData.uuid).apply {
             onSuccess { SecretCache.addToCache(name, it) }
             onFailure { error ->
-                if (error is NoammAPI.NoammAPIException || error is RateLimitedException) return@onFailure
+                if (error is NoammAPI.NoammAPIException) return@onFailure
                 SecretCache.addFailedToCache(name)
             }
         }
@@ -106,12 +82,12 @@ internal object ProfileUtils {
         val name = playerName.lowercase()
         ProfileCache.check(name)?.let { return it }
 
-        return getUUIDbyName(name).mapCatching { mojangData ->
-            NoammAPI.getDungeonStats(mojangData.uuid).getOrThrow()
-        }.apply {
+        val mojangData = getUUIDbyName(name).getOrElse { return Result.failure(it) }
+
+        return NoammAPI.getDungeonStats(mojangData.uuid).apply {
             onSuccess { ProfileCache.addToCache(name, it) }
             onFailure { error ->
-                if (error is NoammAPI.NoammAPIException || error is RateLimitedException) return@onFailure
+                if (error is NoammAPI.NoammAPIException) return@onFailure
                 ProfileCache.addFailedToCache(name)
             }
         }
@@ -146,4 +122,5 @@ internal object ProfileUtils {
     }
 
     class RateLimitedException(name: String): IOException("Rate limited while looking up $name")
+    class MojangUnavailableException(name: String, cause: Throwable): IOException("Mojang API unavailable while looking up $name: ${cause.message}", cause)
 }
