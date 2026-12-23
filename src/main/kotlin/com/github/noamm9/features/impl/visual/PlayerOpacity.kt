@@ -26,7 +26,7 @@ object PlayerOpacity: Feature("Makes nearby players transparent so they don't bl
     private val highlightParty by ToggleSetting("Higlight party").withDescription("Make outline around party members.")
     private val outlineColor by ColorSetting("Highlight color", Color(0, 0, 255, 0)).showIf{ highlightParty.value }
 
-    private val distance by SliderSetting("Distance", 3, 1, 32, 1).withDescription("How close a player has to be to become transparent.")
+    private val distance by SliderSetting("Distance", 3f, 1f, 32f, 0.1f).withDescription("How close a player has to be to become transparent.")
     private val opacity by SliderSetting("Opacity", 30, 0, 100, 1, "%").withDescription("0% hides them completely.")
     private val hideNametags by ToggleSetting("Hide Nametags").withDescription("Hides the nametag of every other player, at any distance.")
 
