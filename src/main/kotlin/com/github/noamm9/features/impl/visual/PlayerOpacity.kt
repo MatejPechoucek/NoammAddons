@@ -21,18 +21,19 @@ import java.awt.Color
  */
 object PlayerOpacity: Feature("Makes nearby players transparent so they don't block your view.") {
     private val dungeonOnly by ToggleSetting("Dungeons only").withDescription("Only enables this feature inside dungeons.")
+    private val distance by SliderSetting("Distance", 3f, 1f, 32f, 0.1f).withDescription("How close a player has to be to become transparent.")
+    private val opacity by SliderSetting("Opacity", 30, 0, 100, 1, "%").withDescription("0% hides them completely.")
+
+    //#if CHEAT
+    private val clickThrough by ToggleSetting("Click Through").withDescription("Lets you hit and interact with whatever is behind transparent players.")
+    //#endif
+
     private val excludeParty by ToggleSetting("Exclude party").withDescription("Excludes party members from being hidden.")
 
     private val highlightParty by ToggleSetting("Higlight party").withDescription("Make outline around party members.")
     private val outlineColor by ColorSetting("Highlight color", Color(0, 0, 255, 0)).showIf{ highlightParty.value }
 
-    private val distance by SliderSetting("Distance", 3f, 1f, 32f, 0.1f).withDescription("How close a player has to be to become transparent.")
-    private val opacity by SliderSetting("Opacity", 30, 0, 100, 1, "%").withDescription("0% hides them completely.")
     private val hideNametags by ToggleSetting("Hide Nametags").withDescription("Hides the nametag of every other player, at any distance.")
-
-    //#if CHEAT
-    private val clickThrough by ToggleSetting("Click Through").withDescription("Lets you hit and interact with whatever is behind transparent players.")
-    //#endif
 
     override fun init() {
         register<CheckEntityRenderEvent> {
